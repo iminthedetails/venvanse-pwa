@@ -139,13 +139,30 @@ function render() {
       + '<p class="muted">Laboratório e dose de ontem são herdados'
       + (defaults.lab ? " (" + esc(defaults.lab) + (defaults.doseMg ? ", " + defaults.doseMg + " mg" : "") + ")" : "")
       + ". Esqueci de marcar: "
-      + [15,30,60].map(function(m){return '<button data-ago="'+m+'">há '+m+' min</button>';}).join(" ")
-      + "</p>";
+      + [15,30,60,90,120,180].map(function(m){return '<button data-ago="'+m+'">há '+(m<60?m+' min':(m/60).toString().replace('.',',')+' h')+'</button>';}).join(" ")
+      + '</p><div class="row"><label class="muted">Outro tempo: <input type="number" id="agoMinutes" min="1" max="720" step="5" placeholder="min" style="width:84px"></label>'
+      + '<button id="takeAgo">Marcar nesse tempo</button></div>'
+      + '<div class="row" style="margin-top:8px"><label class="muted">Ou horário exato de hoje: <input type="time" id="doseTime"></label>'
+      + '<button id="takeAtTime">Marcar nesse horário</button></div>';
     card.innerHTML = html;
     document.getElementById("take").onclick = function(){ store = withDose(store, Date.now(), DAY_START); save(store); };
     card.querySelectorAll("[data-ago]").forEach(function(b){
       b.onclick = function(){ store = withDose(store, Date.now() - Number(b.dataset.ago)*MINUTE, DAY_START); save(store); };
     });
+    document.getElementById("takeAgo").onclick = function(){
+      var minutes = Number(document.getElementById("agoMinutes").value);
+      if (!minutes || minutes < 1 || minutes > 720) { alert("Informe entre 1 e 720 minutos."); return; }
+      store = withDose(store, Date.now() - minutes*MINUTE, DAY_START); save(store);
+    };
+    document.getElementById("takeAtTime").onclick = function(){
+      var value = document.getElementById("doseTime").value;
+      if (!value) { alert("Escolha o horário."); return; }
+      var parts = value.split(":");
+      var when = new Date();
+      when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+      if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou hoje."); return; }
+      store = withDose(store, when.getTime(), DAY_START); save(store);
+    };
   } else {
     var ef = effect(dose.at, now, DURATION);
     html += '<div class="row"><span class="bigtime">' + (ef.phase === "over" ? "Acabou" : durationLabel(ef.remaining)) + '</span>'
@@ -157,7 +174,9 @@ function render() {
       + '<div class="row" id="labs"></div>'
       + '<div class="row" style="margin-top:8px"><input type="text" id="customLab" placeholder="Outro laboratório" maxlength="40"><button id="setCustomLab">Usar</button>'
       + '<input type="text" id="batch" placeholder="Lote" maxlength="40" value="' + esc(dose.batch || "") + '"><button id="setBatch">Salvar lote</button></div>'
-      + '<div class="row" style="margin-top:10px"><button id="minus">−15 min</button><button id="plus">+15 min</button><span class="grow"></span><button id="undo" class="danger">Desfazer dose</button></div>';
+      + '<div class="row" style="margin-top:10px"><button id="minus">−15 min</button><button id="plus">+15 min</button>'
+      + '<label class="muted">Horário exato: <input type="time" id="editDoseTime"></label><button id="setDoseTime">Corrigir</button>'
+      + '<span class="grow"></span><button id="undo" class="danger">Desfazer dose</button></div>';
     card.innerHTML = html;
     drawCurve(dose.at, now);
     var labs = document.getElementById("labs");
@@ -181,6 +200,15 @@ function render() {
       store = withDoseDetails(store, today, {batch: document.getElementById("batch").value.trim()}, DAY_START); save(store);
     };
     document.getElementById("minus").onclick = function(){ store = shiftToday(store, Date.now(), DAY_START, -15); save(store); };
+    document.getElementById("setDoseTime").onclick = function(){
+      var value = document.getElementById("editDoseTime").value;
+      if (!value) { alert("Escolha o horário."); return; }
+      var parts = value.split(":");
+      var when = new Date(dose.at);
+      when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+      if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou hoje."); return; }
+      store = withDose(store, when.getTime(), DAY_START); save(store);
+    };
     document.getElementById("plus").onclick = function(){ store = shiftToday(store, Date.now(), DAY_START, 15); save(store); };
     document.getElementById("undo").onclick = function(){ if (confirm("Desfazer a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); } };
   }
