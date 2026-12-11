@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f1f28">
+<title>Venvanse — controle pessoal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root{--bg:#16161e;--card:#1f1f28;--card2:#262633;--text:#e6e6e6;--muted:#9a9aad;--accent:#7e9cd8;--urgent:#e46876;--ok:#98bb6c;--radius:16px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px 14px 40px;max-width:560px;margin-inline:auto}
+  h1{font-size:24px;margin:4px 0 2px}
+  h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 16px}
+  .card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .grow{flex:1}
+  button{border:1px solid #3a3a4d;background:var(--card2);color:var(--text);border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer}
+  button:active{transform:scale(.97)}
+  button.on{border-color:var(--accent);color:var(--accent);font-weight:700}
+  button.big{width:100%;padding:16px;font-size:17px;font-weight:700;border-color:var(--accent);background:rgba(126,156,216,.16)}
+  button.danger{color:var(--urgent)}
+  select,input[type=text],input[type=number]{background:var(--card2);color:var(--text);border:1px solid #3a3a4d;border-radius:10px;padding:9px 10px;font-size:14px}
+  .bigtime{font-size:40px;font-weight:800;line-height:1}
+  .muted{color:var(--muted);font-size:13px}
+  .bar{height:8px;background:#33334a;border-radius:99px;overflow:hidden;margin:12px 0 6px}
+  .bar>div{height:100%;background:var(--accent);border-radius:99px;transition:width .4s}
+  .score{display:flex;align-items:center;gap:6px;padding:5px 0}
+  .score .label{flex:1;font-size:14px}
+  .score button{width:38px;height:34px;padding:0;border-radius:10px}
+  .score button.on{background:rgba(126,156,216,.22)}
+  .line{font-size:14px;line-height:1.45;padding:3px 0;color:#cfcfe0}
+  .warn{font-size:12px;color:var(--muted);line-height:1.5}
+  canvas{width:100%;height:90px;display:block}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<h1>Venvanse</h1>
+<p class="sub">Controle pessoal de dose, laboratório e efeitos. Tudo fica neste aparelho.</p>
+
+<div class="card">
+  <h2>Perfil</h2>
+  <div class="row">
+    <select id="profile" class="grow" aria-label="Perfil"></select>
+    <button id="addProfile">+ Perfil</button>
+    <button id="renameProfile">Renomear</button>
+  </div>
+  <p class="muted">Cada perfil tem seu próprio registro, separado neste aparelho. Para o seu amigo usar no celular dele, ele instala o mesmo protótipo e os dados ficam lá.</p>
+</div>
+
+<div class="card" id="doseCard"></div>
+
+<div class="card hidden" id="checkinCard">
+  <h2>Como foi hoje?</h2>
+  <p class="muted">0 = nenhum, 3 = forte. Sem marcar fica sem dado, não vira zero.</p>
+  <div id="effects"></div>
+  <h2 style="margin-top:16px">Benefício percebido</h2>
+  <div id="benefits"></div>
+  <h2 style="margin-top:16px">Contexto</h2>
+  <div class="row" id="context"></div>
+  <div class="row" style="margin-top:10px">
+    <label class="muted">Sono (h) <input type="number" id="sleep" min="0" max="24" step="0.5" style="width:76px"></label>
+    <input type="text" id="note" class="grow" placeholder="Nota curta (opcional)" maxlength="280">
+  </div>
+</div>
+
+<div class="card">
+  <h2>Semana e laboratório</h2>
+  <div id="weekly"></div>
+</div>
+
+<div class="card">
+  <h2>Dados</h2>
+  <div class="row">
+    <button id="exportJson">Exportar JSON</button>
+    <button id="exportCsv">Exportar CSV</button>
+    <button id="exportText">Resumo em texto</button>
+    <label><button id="importBtn" type="button">Importar JSON</button><input type="file" id="importFile" accept="application/json" class="hidden"></label>
+  </div>
+  <p class="warn" style="margin-top:12px">Registro pessoal para conversar com quem prescreve; não é recomendação de trocar de laboratório ou dose. Sintoma forte ou novo, principalmente palpitação, dor no peito ou falta de ar: procure atendimento e avise seu médico, sem esperar fechar a semana.</p>
+</div>
+
+<script src="doses.js"></script>
+<script>
+"use strict";
+var DAY_START = 4, DURATION = 10;
+var profilesKey = "venvanse-pwa:profiles";
+var profiles = JSON.parse(localStorage.getItem(profilesKey) || '["Eu"]');
+var currentProfile = localStorage.getItem("venvanse-pwa:current") || profiles[0];
+if (profiles.indexOf(currentProfile) < 0) currentProfile = profiles[0];
+
+function storeKey() { return "venvanse-pwa:store:" + currentProfile; }
+function load() { return parse(localStorage.getItem(storeKey()) || ""); }
+function save(store) { localStorage.setItem(storeKey(), serialize(store)); render(); }
+var store = load();
+
+function el(html) { var d = document.createElement("div"); d.innerHTML = html; return d; }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+
+function renderProfiles() {
+  var sel = document.getElementById("profile");
+  sel.innerHTML = profiles.map(function(p){ return '<option' + (p===currentProfile?" selected":"") + '>' + esc(p) + '</option>'; }).join("");
+}
+
+function scoreRows(containerId, catalog, group) {
+  var today = dayKey(Date.now(), DAY_START);
+  var checkin = store.checkins[today] || {effects:{},benefits:{}};
+  var box = document.getElementById(containerId);
+  box.innerHTML = "";
+  catalog.forEach(function(item){
+    var row = el('<div class="score"><span class="label">' + esc(item.label) + '</span></div>');
+    [0,1,2,3].forEach(function(score){
+      var b = document.createElement("button");
+      b.textContent = score;
+      if (checkin[group][item.id] === score) b.className = "on";
+      b.onclick = function(){
+        var patch = {}; patch[group] = {}; patch[group][item.id] = score;
+        store = withCheckin(store, today, patch, Date.now()); save(store);
+      };
+      row.firstChild.appendChild(b);
+    });
+    box.appendChild(row.firstChild);
+  });
+}
+
+function render() {
+  renderProfiles();
+  var now = Date.now();
+  var today = dayKey(now, DAY_START);
+  var dose = todayDose(store.doses, now, DAY_START);
+  var card = document.getElementById("doseCard");
+  var html = "<h2>Hoje · " + esc(currentProfile) + "</h2>";
+  if (!dose) {
+    var defaults = lastDoseDefaults(store.doses);
+    html += '<button class="big" id="take">Tomei agora</button>'
+      + '<p class="muted">Laboratório e dose de ontem são herdados'
+      + (defaults.lab ? " (" + esc(defaults.lab) + (defaults.doseMg ? ", " + defaults.doseMg + " mg" : "") + ")" : "")
+      + ". Esqueci de marcar: "
+      + [15,30,60].map(function(m){return '<button data-ago="'+m+'">há '+m+' min</button>';}).join(" ")
+      + "</p>";
+    card.innerHTML = html;
+    document.getElementById("take").onclick = function(){ store = withDose(store, Date.now(), DAY_START); save(store); };
+    card.querySelectorAll("[data-ago]").forEach(function(b){
+      b.onclick = function(){ store = withDose(store, Date.now() - Number(b.dataset.ago)*MINUTE, DAY_START); save(store); };
+    });
+  } else {
+    var ef = effect(dose.at, now, DURATION);
+    html += '<div class="row"><span class="bigtime">' + (ef.phase === "over" ? "Acabou" : durationLabel(ef.remaining)) + '</span>'
+      + '<span class="muted">' + (ef.phase === "over" ? "efeito terminou às " + clockLabel(ef.endsAt) : "de efeito restantes · acaba às " + clockLabel(ef.endsAt)) + '<br>tomado às ' + clockLabel(dose.at) + " · " + esc(phaseLabel(ef.phase)) + "</span></div>"
+      + '<div class="bar"><div style="width:' + Math.round((1-ef.fraction)*100) + '%"></div></div>'
+      + '<canvas id="curve" width="640" height="180"></canvas>'
+      + '<p class="muted">Laboratório: <strong>' + esc(dose.lab || "não registrado") + "</strong>"
+      + (dose.doseMg ? " · " + dose.doseMg + " mg" : "") + (dose.batch ? " · lote " + esc(dose.batch) : "") + "</p>"
+      + '<div class="row" id="labs"></div>'
+      + '<div class="row" style="margin-top:8px"><input type="text" id="customLab" placeholder="Outro laboratório" maxlength="40"><button id="setCustomLab">Usar</button>'
+      + '<input type="text" id="batch" placeholder="Lote" maxlength="40" value="' + esc(dose.batch || "") + '"><button id="setBatch">Salvar lote</button></div>'
+      + '<div class="row" style="margin-top:10px"><button id="minus">−15 min</button><button id="plus">+15 min</button><span class="grow"></span><button id="undo" class="danger">Desfazer dose</button></div>';
+    card.innerHTML = html;
+    drawCurve(dose.at, now);
+    var labs = document.getElementById("labs");
+    COMMON_LABS.forEach(function(lab){
+      var b = document.createElement("button"); b.textContent = lab;
+      if (dose.lab === lab) b.className = "on";
+      b.onclick = function(){ store = withDoseDetails(store, today, {lab: lab}, DAY_START); save(store); };
+      labs.appendChild(b);
+    });
+    [30,50,70].forEach(function(mg){
+      var b = document.createElement("button"); b.textContent = mg + " mg";
+      if (dose.doseMg === mg) b.className = "on";
+      b.onclick = function(){ store = withDoseDetails(store, today, {doseMg: mg}, DAY_START); save(store); };
+      labs.appendChild(b);
+    });
+    document.getElementById("setCustomLab").onclick = function(){
+      var v = document.getElementById("customLab").value.trim();
+      if (v) { store = withDoseDetails(store, today, {lab: v}, DAY_START); save(store); }
+    };
+    document.getElementById("setBatch").onclick = function(){
+      store = withDoseDetails(store, today, {batch: document.getElementById("batch").value.trim()}, DAY_START); save(store);
+    };
+    document.getElementById("minus").onclick = function(){ store = shiftToday(store, Date.now(), DAY_START, -15); save(store); };
+    document.getElementById("plus").onclick = function(){ store = shiftToday(store, Date.now(), DAY_START, 15); save(store); };
+    document.getElementById("undo").onclick = function(){ if (confirm("Desfazer a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); } };
+  }
+
+  document.getElementById("checkinCard").classList.toggle("hidden", !dose);
+  if (dose) {
+    scoreRows("effects", SIDE_EFFECTS, "effects");
+    scoreRows("benefits", BENEFITS, "benefits");
+    var checkin = store.checkins[today] || {};
+    var ctx = document.getElementById("context");
+    ctx.innerHTML = "";
+    [
+      ["Cafeína", checkin.caffeine === "none" ? "nenhuma" : checkin.caffeine === "some" ? "pouca" : checkin.caffeine === "much" ? "muita" : "–",
+        function(){ var c = checkin.caffeine; patch({caffeine: c === "none" ? "some" : c === "some" ? "much" : "none"}); }],
+      ["Comeu antes", checkin.ateBefore === undefined ? "–" : checkin.ateBefore ? "sim" : "não",
+        function(){ patch({ateBefore: checkin.ateBefore !== true}); }],
+      ["Exercício", checkin.exercised === undefined ? "–" : checkin.exercised ? "sim" : "não",
+        function(){ patch({exercised: checkin.exercised !== true}); }],
+      ["Folga", checkin.dayOff === undefined ? "–" : checkin.dayOff ? "sim" : "não",
+        function(){ patch({dayOff: checkin.dayOff !== true}); }]
+    ].forEach(function(item){
+      var b = document.createElement("button");
+      b.textContent = item[0] + ": " + item[1];
+      b.onclick = item[2];
+      ctx.appendChild(b);
+    });
+    function patch(p) { store = withCheckin(store, today, p, Date.now()); save(store); }
+    var sleep = document.getElementById("sleep");
+    sleep.value = checkin.sleepHours == null ? "" : checkin.sleepHours;
+    sleep.onchange = function(){ patch({sleepHours: Number(sleep.value)}); };
+    var note = document.getElementById("note");
+    note.value = checkin.note || "";
+    note.onchange = function(){ patch({note: note.value}); };
+  }
+
+  document.getElementById("weekly").innerHTML = weeklyLines(weeklySummary(store, now, DAY_START))
+    .map(function(line){ return '<div class="line">' + esc(line) + "</div>"; }).join("");
+}
+
+function drawCurve(doseAt, now) {
+  var canvas = document.getElementById("curve");
+  if (!canvas) return;
+  var ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle = "#7e9cd8"; ctx.lineWidth = 4; ctx.beginPath();
+  for (var x = 0; x <= canvas.width; x++) {
+    var hours = x / canvas.width * DURATION;
+    var y = canvas.height - 12 - level(hours, DURATION) * (canvas.height - 30);
+    if (x === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  var elapsed = Math.min(DURATION, Math.max(0, (now-doseAt)/HOUR));
+  var mx = elapsed / DURATION * canvas.width;
+  ctx.strokeStyle = "#e6e6e6"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(mx,8); ctx.lineTo(mx,canvas.height-8); ctx.stroke();
+}
+
+document.getElementById("profile").onchange = function(e){
+  currentProfile = e.target.value;
+  localStorage.setItem("venvanse-pwa:current", currentProfile);
+  store = load(); render();
+};
+document.getElementById("addProfile").onclick = function(){
+  var name = prompt("Nome do perfil (ex.: nome do seu amigo):");
+  if (!name || !name.trim()) return;
+  name = name.trim().slice(0,40);
+  if (profiles.indexOf(name) < 0) profiles.push(name);
+  localStorage.setItem(profilesKey, JSON.stringify(profiles));
+  currentProfile = name;
+  localStorage.setItem("venvanse-pwa:current", currentProfile);
+  store = load(); render();
+};
+document.getElementById("renameProfile").onclick = function(){
+  var name = prompt("Novo nome para o perfil:", currentProfile);
+  if (!name || !name.trim() || name.trim() === currentProfile) return;
+  name = name.trim().slice(0,40);
+  var data = localStorage.getItem(storeKey());
+  profiles[profiles.indexOf(currentProfile)] = name;
+  localStorage.removeItem(storeKey());
+  currentProfile = name;
+  if (data) localStorage.setItem(storeKey(), data);
+  localStorage.setItem(profilesKey, JSON.stringify(profiles));
+  localStorage.setItem("venvanse-pwa:current", currentProfile);
+  render();
+};
+
+function download(name, text, type) {
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: type}));
+  a.download = name; a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+}
+document.getElementById("exportJson").onclick = function(){ download("venvanse-" + currentProfile + ".json", serialize(store), "application/json"); };
+document.getElementById("exportCsv").onclick = function(){ download("venvanse-" + currentProfile + ".csv", exportCsv(store, DAY_START), "text/csv"); };
+document.getElementById("exportText").onclick = function(){ download("venvanse-resumo-" + currentProfile + ".txt", exportText(store, Date.now(), DAY_START), "text/plain"); };
+document.getElementById("importBtn").onclick = function(){ document.getElementById("importFile").click(); };
+document.getElementById("importFile").onchange = function(e){
+  var file = e.target.files[0]; if (!file) return;
+  file.text().then(function(text){
+    var imported = parse(text);
+    if (!imported.valid) { alert("Arquivo ilegível; nada foi importado."); return; }
+    if (!confirm("Substituir os dados do perfil " + currentProfile + " pelos do arquivo?")) return;
+    store = imported; save(store);
+  });
+};
+
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
+render();
+setInterval(render, 60000);
+</script>
+</body>
+</html>
