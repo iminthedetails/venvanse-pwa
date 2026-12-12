@@ -1,4 +1,4 @@
-# Venvanse PWA — protótipo pessoal
+# Lisdexanfetamina — protótipo pessoal
 
 Controle pessoal de dose de lisdexanfetamina, laboratório e efeitos
 colaterais, reaproveitando a lógica do fork omarchy-venvanse

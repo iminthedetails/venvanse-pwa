@@ -1,4 +1,4 @@
-var CACHE = "venvanse-pwa-v3";
+var CACHE = "venvanse-pwa-v4";
 var FILES = ["./", "index.html", "doses.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));

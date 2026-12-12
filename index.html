@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101613">
-<title>Venvanse — controle pessoal</title>
+<title>Lisdexanfetamina</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
@@ -17,7 +17,7 @@
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;background:radial-gradient(120% 60% at 50% -10%,#1a2620 0%,var(--bg) 55%);color:var(--text);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-    padding:20px 16px 48px;max-width:560px;margin-inline:auto;line-height:1.45}
+    padding:20px 16px 110px;max-width:560px;margin-inline:auto;line-height:1.45}
   :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
   header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:4px 2px 18px}
   h1{font-size:17px;font-weight:650;margin:0}
@@ -75,19 +75,65 @@
   footer{border-top:1px solid var(--line);padding-top:8px;color:var(--muted)}
   footer details{border-top:none;margin-top:0}
   .warn{font-size:12.5px;color:var(--faint);line-height:1.55;margin:18px 2px 0}
+
+  .panel{display:none}
+  .panel.active{display:block;animation:fade .18s ease-out}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .panel-title{font-size:24px;font-weight:720;margin:2px 2px 4px;letter-spacing:-.01em}
+  .panel-sub{color:var(--muted);font-size:14px;margin:0 2px 20px}
+  .quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .quick button{border-radius:18px;padding:16px 14px;text-align:left;min-height:64px}
+  .quick button strong{display:block;font-size:15px}
+  .quick button span{color:var(--muted);font-size:13px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:20px 18px;margin-bottom:16px}
+  .empty{color:var(--muted);font-size:15px;margin:0 0 14px}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:0 0 18px}
+  .cal div{text-align:center;padding:8px 0 7px;border:1px solid var(--line);border-radius:12px;color:var(--faint);font-size:12px}
+  .cal div b{display:block;color:var(--muted);font-size:14px;font-weight:650}
+  .cal div.has{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .cal div.has b{color:var(--text)}
+  .hist{border-top:1px solid var(--line)}
+  .hist-row{width:100%;display:flex;justify-content:space-between;gap:12px;align-items:center;
+    background:none;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:14px 2px;text-align:left;min-height:56px}
+  .hist-row .d{font-weight:650}
+  .hist-row .m{color:var(--muted);font-size:13.5px;text-align:right}
+  .hist-edit{padding:14px 2px 18px;border-bottom:1px solid var(--line);display:grid;gap:14px}
+  .tabbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));
+    width:min(528px,calc(100% - 20px));display:grid;grid-template-columns:repeat(5,1fr);gap:2px;
+    background:rgba(23,30,26,.94);border:1px solid var(--line);border-radius:22px;padding:6px;
+    box-shadow:0 12px 32px rgba(0,0,0,.45);backdrop-filter:blur(10px);z-index:10}
+  .tabbar button{border:none;background:none;border-radius:16px;padding:8px 2px 7px;min-height:52px;
+    color:var(--muted);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px}
+  .tabbar button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tabbar button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+  .badge{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--accent);
+    color:var(--accent-ink);font-size:11px;font-weight:750;display:inline-flex;align-items:center;justify-content:center}
   .hidden{display:none}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Venvanse</h1>
+  <h1>Lisdexanfetamina</h1>
   <span class="who" id="who"></span>
 </header>
 
 <main>
+ <div class="panel" id="panel-hoje" role="tabpanel" aria-labelledby="tab-hoje">
   <section class="hero" id="doseCard" aria-live="polite"></section>
+  <div class="quick">
+    <button type="button" data-goto="checkin"><strong>Como foi hoje?</strong><span id="quickCheckin">Registrar efeitos e benefício</span></button>
+    <button type="button" data-goto="semana"><strong>Sua semana</strong><span id="quickWeek">Resumo e laboratório</span></button>
+  </div>
+ </div>
 
+ <div class="panel" id="panel-checkin" role="tabpanel" aria-labelledby="tab-checkin">
+  <p class="panel-title">Check-in</p>
+  <p class="panel-sub" id="checkinDate"></p>
+  <div class="card hidden" id="checkinEmpty">
+    <p class="empty">Registre a dose de hoje primeiro. O check-in entra depois, sem pressa.</p>
+    <button type="button" data-goto="hoje">Ir para Hoje</button>
+  </div>
   <section id="checkinCard" class="hidden" aria-labelledby="checkinTitle">
     <h2 id="checkinTitle">Como foi hoje?</h2>
     <p class="hint">0 = nenhum, 3 = forte. Sem marcar fica sem dado, não vira zero.</p>
@@ -103,13 +149,27 @@
       <input type="text" id="note" class="grow" placeholder="Nota curta (opcional)" maxlength="280" aria-label="Nota curta">
     </div>
   </section>
+ </div>
 
+ <div class="panel" id="panel-semana" role="tabpanel" aria-labelledby="tab-semana">
+  <p class="panel-title">Semana</p>
+  <p class="panel-sub">Últimos 7 dias, tendência e comparação por laboratório.</p>
   <section aria-labelledby="weekTitle">
-    <h2 id="weekTitle">Semana e laboratório</h2>
+    <h2 id="weekTitle">Resumo e laboratório</h2>
     <div id="weekly"></div>
   </section>
-</main>
+ </div>
 
+ <div class="panel" id="panel-historico" role="tabpanel" aria-labelledby="tab-historico">
+  <p class="panel-title">Histórico</p>
+  <p class="panel-sub">Últimos 14 dias no calendário. Toque num registro para corrigir.</p>
+  <div class="cal" id="calendar" aria-label="Calendário dos últimos 14 dias"></div>
+  <div class="hist" id="history"></div>
+ </div>
+
+ <div class="panel" id="panel-ajustes" role="tabpanel" aria-labelledby="tab-ajustes">
+  <p class="panel-title">Ajustes</p>
+  <p class="panel-sub">Perfil, backup e exportação. Tudo continua neste aparelho.</p>
 <footer>
   <details id="profileBox">
     <summary>Perfil</summary>
@@ -137,6 +197,15 @@
   </details>
   <p class="warn">Registro pessoal para conversar com quem prescreve; não é recomendação de trocar de laboratório ou dose. Sintoma forte ou novo, principalmente palpitação, dor no peito ou falta de ar: procure atendimento e avise seu médico, sem esperar fechar a semana.</p>
 </footer>
+ </div>
+</main>
+<nav class="tabbar" role="tablist" aria-label="Seções">
+  <button type="button" role="tab" id="tab-hoje" data-tab="hoje" aria-controls="panel-hoje" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Hoje</button>
+  <button type="button" role="tab" id="tab-checkin" data-tab="checkin" aria-controls="panel-checkin" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Check-in</button>
+  <button type="button" role="tab" id="tab-semana" data-tab="semana" aria-controls="panel-semana" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-8M22 19H2"/></svg>Semana</button>
+  <button type="button" role="tab" id="tab-historico" data-tab="historico" aria-controls="panel-historico" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>Histórico</button>
+  <button type="button" role="tab" id="tab-ajustes" data-tab="ajustes" aria-controls="panel-ajustes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 0 0 12 8.5Z"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/></svg>Ajustes</button>
+</nav>
 
 <script src="doses.js"></script>
 <script>
@@ -152,6 +221,25 @@ function load() { return parse(localStorage.getItem(storeKey()) || ""); }
 function save(store) { localStorage.setItem(storeKey(), serialize(store)); render(); }
 var store = load();
 var openBoxes = {};
+var TABS = ["hoje","checkin","semana","historico","ajustes"];
+var activeTab = TABS.indexOf(location.hash.replace("#","")) >= 0 ? location.hash.replace("#","") : "hoje";
+var historyOpenDay = null;
+function showTab(tab) {
+  activeTab = tab;
+  TABS.forEach(function(t){
+    $("panel-" + t).classList.toggle("active", t === tab);
+    $("tab-" + t).setAttribute("aria-selected", t === tab ? "true" : "false");
+  });
+  if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("[data-tab]").forEach(function(b){
+  b.onclick = function(){ showTab(b.dataset.tab); };
+});
+document.addEventListener("click", function(e){
+  var go = e.target.closest ? e.target.closest("[data-goto]") : null;
+  if (go) showTab(go.dataset.goto);
+});
 
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
 function $(id) { return document.getElementById(id); }
@@ -387,6 +475,104 @@ function renderWeekly(now) {
   box.innerHTML = html;
 }
 
+
+function doseForDay(day) {
+  for (var i = store.doses.length - 1; i >= 0; i--) {
+    if (dayKey(store.doses[i].at, DAY_START) === day) return store.doses[i];
+  }
+  return null;
+}
+
+function renderHistory(now, today) {
+  var cal = $("calendar");
+  cal.innerHTML = "";
+  for (var i = 13; i >= 0; i--) {
+    var day = shiftKey(today, -i);
+    var d = keyDate(day);
+    var cell = document.createElement("div");
+    if (doseForDay(day)) cell.className = "has";
+    cell.innerHTML = WEEKDAY_INITIALS[d.getDay()] + "<b>" + d.getDate() + "</b>";
+    cell.title = dayLabel(day) + (doseForDay(day) ? " · dose registrada" : " · sem dose");
+    cal.appendChild(cell);
+  }
+  var days = {};
+  store.doses.forEach(function(dose){ days[dayKey(dose.at, DAY_START)] = true; });
+  Object.keys(store.checkins || {}).forEach(function(day){ days[day] = true; });
+  var sorted = Object.keys(days).sort().reverse().slice(0, 30);
+  var box = $("history");
+  if (!sorted.length) {
+    box.innerHTML = '<p class="empty" style="padding-top:14px">Nenhum registro ainda. A primeira dose aparece aqui.</p>';
+    return;
+  }
+  box.innerHTML = "";
+  sorted.forEach(function(day){
+    var dose = doseForDay(day);
+    var checkin = (store.checkins || {})[day];
+    var row = document.createElement("button");
+    row.type = "button"; row.className = "hist-row";
+    row.setAttribute("aria-expanded", historyOpenDay === day ? "true" : "false");
+    var meta = dose
+      ? clockLabel(dose.at) + (dose.lab ? " · " + dose.lab : "") + (dose.doseMg ? " · " + dose.doseMg + " mg" : "")
+      : "sem dose";
+    if (checkin) meta += " · check-in";
+    row.innerHTML = '<span class="d">' + esc(dayLabel(day)) + (day === today ? " · hoje" : "") + '</span>'
+      + '<span class="m">' + esc(meta) + "</span>";
+    row.onclick = function(){
+      historyOpenDay = historyOpenDay === day ? null : day;
+      render();
+    };
+    box.appendChild(row);
+    if (historyOpenDay === day && dose) {
+      var edit = document.createElement("div");
+      edit.className = "hist-edit";
+      edit.innerHTML =
+        '<div><p class="group-label" style="font-size:13px;color:var(--faint);margin:0 0 8px">Corrigir horário</p><div class="row">'
+        + '<input type="time" id="histTime" value="' + clockLabel(dose.at) + '" aria-label="Horário da dose">'
+        + '<button type="button" id="histSetTime">Corrigir</button></div>'
+        + '<p class="hint" style="margin-top:8px">Mantém laboratório, mg e lote.</p></div>'
+        + '<div><p class="group-label" style="font-size:13px;color:var(--faint);margin:0 0 8px">Laboratório</p><div class="row">'
+        + COMMON_LABS.map(function(lab){
+            return '<button type="button" data-hlab="' + esc(lab) + '"' + (dose.lab === lab ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + ">" + esc(lab) + "</button>";
+          }).join("")
+        + '</div></div>'
+        + '<div><p class="group-label" style="font-size:13px;color:var(--faint);margin:0 0 8px">Dose e lote</p><div class="row">'
+        + [30,50,70].map(function(mg){
+            return '<button type="button" data-hmg="' + mg + '"' + (dose.doseMg === mg ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + ">" + mg + " mg</button>";
+          }).join("")
+        + '<input type="text" id="histBatch" placeholder="Lote" maxlength="40" value="' + esc(dose.batch || "") + '" aria-label="Lote">'
+        + '<button type="button" id="histSetBatch">Salvar lote</button></div></div>'
+        + '<div><button type="button" id="histUndo" class="danger">Apagar dose deste dia</button></div>';
+      box.appendChild(edit);
+      edit.querySelectorAll("[data-hlab]").forEach(function(b){
+        b.onclick = function(){ store = withDoseDetails(store, day, {lab: b.dataset.hlab}, DAY_START); save(store); };
+      });
+      edit.querySelectorAll("[data-hmg]").forEach(function(b){
+        b.onclick = function(){ store = withDoseDetails(store, day, {doseMg: Number(b.dataset.hmg)}, DAY_START); save(store); };
+      });
+      $("histSetBatch").onclick = function(){
+        store = withDoseDetails(store, day, {batch: $("histBatch").value.trim()}, DAY_START); save(store);
+      };
+      $("histSetTime").onclick = function(){
+        var value = $("histTime").value;
+        if (!value) { alert("Escolha o horário."); return; }
+        var parts = value.split(":");
+        var when = new Date(dose.at);
+        when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+        if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou."); return; }
+        if (dayKey(when.getTime(), DAY_START) !== day) { alert("Esse horário cai em outro dia de registro."); return; }
+        store = withDose(store, when.getTime(), DAY_START); save(store);
+      };
+      $("histUndo").onclick = function(){
+        if (!confirm("Apagar a dose de " + dayLabel(day) + "? O check-in do dia fica.")) return;
+        store = withStoreFields(store, {
+          doses: store.doses.filter(function(d){ return dayKey(d.at, DAY_START) !== day; })
+        });
+        historyOpenDay = null; save(store);
+      };
+    }
+  });
+}
+
 function render() {
   renderProfiles();
   var now = Date.now();
@@ -395,6 +581,16 @@ function render() {
   renderDose(now, today, dose);
 
   $("checkinCard").classList.toggle("hidden", !dose);
+  $("checkinEmpty").classList.toggle("hidden", !!dose);
+  $("checkinDate").textContent = "Hoje · " + dayLabel(today) + (dose ? " · dose às " + clockLabel(dose.at) : "");
+  var todayCheckin = store.checkins[today];
+  var marked = todayCheckin ? Object.keys(todayCheckin.effects || {}).length + Object.keys(todayCheckin.benefits || {}).length : 0;
+  $("quickCheckin").textContent = !dose ? "Depois de registrar a dose"
+    : marked ? marked + (marked === 1 ? " item marcado hoje" : " itens marcados hoje")
+    : "Registrar efeitos e benefício";
+  var summary = weeklySummary(store, now, DAY_START);
+  $("quickWeek").textContent = summary.checkinDays
+    ? summary.checkinDays + " de 7 dias com check-in" : "Resumo e laboratório";
   if (dose) {
     scoreRows("effects", SIDE_EFFECTS, "effects");
     scoreRows("benefits", BENEFITS, "benefits");
@@ -426,6 +622,8 @@ function render() {
     note.onchange = function(){ patch({note: note.value}); };
   }
   renderWeekly(now);
+  renderHistory(now, today);
+  showTab(activeTab);
 }
 
 $("profile").onchange = function(e){
@@ -463,9 +661,9 @@ function download(name, text, type) {
   a.download = name; a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 }
-$("exportJson").onclick = function(){ download("venvanse-" + currentProfile + ".json", serialize(store), "application/json"); };
-$("exportCsv").onclick = function(){ download("venvanse-" + currentProfile + ".csv", exportCsv(store, DAY_START), "text/csv"); };
-$("exportText").onclick = function(){ download("venvanse-resumo-" + currentProfile + ".txt", exportText(store, Date.now(), DAY_START), "text/plain"); };
+$("exportJson").onclick = function(){ download("lisdexanfetamina-" + currentProfile + ".json", serialize(store), "application/json"); };
+$("exportCsv").onclick = function(){ download("lisdexanfetamina-" + currentProfile + ".csv", exportCsv(store, DAY_START), "text/csv"); };
+$("exportText").onclick = function(){ download("lisdexanfetamina-resumo-" + currentProfile + ".txt", exportText(store, Date.now(), DAY_START), "text/plain"); };
 $("importBtn").onclick = function(){ $("importFile").click(); };
 $("importFile").onchange = function(e){
   var file = e.target.files[0]; if (!file) return;
@@ -481,7 +679,11 @@ if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
   navigator.serviceWorker.register("sw.js").catch(function(){});
 }
 render();
-setInterval(render, 60000);
+setInterval(function(){
+  var el = document.activeElement;
+  if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) return;
+  render();
+}, 60000);
 </script>
 </body>
 </html>
