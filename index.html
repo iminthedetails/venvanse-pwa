@@ -7,6 +7,7 @@
 <title>Lisdexanfetamina</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   :root{
     --bg:#101613; --surface:#171e1a; --surface2:#1e2822; --line:#2b3830;
@@ -235,13 +236,14 @@ var TABS = ["hoje","checkin","semana","historico","ajustes"];
 var activeTab = TABS.indexOf(location.hash.replace("#","")) >= 0 ? location.hash.replace("#","") : "hoje";
 var historyOpenDay = null;
 function showTab(tab) {
+  var changed = activeTab !== tab;
   activeTab = tab;
   TABS.forEach(function(t){
     $("panel-" + t).classList.toggle("active", t === tab);
     $("tab-" + t).setAttribute("aria-selected", t === tab ? "true" : "false");
   });
   if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
-  window.scrollTo(0, 0);
+  if (changed) window.scrollTo(0, 0);
 }
 document.querySelectorAll("[data-tab]").forEach(function(b){
   b.onclick = function(){ showTab(b.dataset.tab); };
@@ -285,7 +287,8 @@ function scoreRows(containerId, catalog, group) {
       b.setAttribute("aria-pressed", checkin[group][item.id] === score ? "true" : "false");
       if (checkin[group][item.id] === score) b.className = "on";
       b.onclick = function(){
-        var patch = {}; patch[group] = {}; patch[group][item.id] = score;
+        var patch = {}; patch[group] = {};
+        patch[group][item.id] = checkin[group][item.id] === score ? null : score;
         store = withCheckin(store, today, patch, Date.now()); save(store);
       };
       seg.appendChild(b);
@@ -390,11 +393,9 @@ function renderDose(now, today, dose) {
     $("takeAtTime").onclick = function(){
       var value = $("doseTime").value;
       if (!value) { alert("Escolha o horário."); return; }
-      var parts = value.split(":");
-      var when = new Date();
-      when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
-      if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou hoje."); return; }
-      store = withDose(store, when.getTime(), DAY_START); save(store);
+      var at = clockToday(value, Date.now(), DAY_START);
+      if (at === -1) { alert("Horário inválido ou ainda não chegou hoje."); return; }
+      store = withDose(store, at, DAY_START); save(store);
     };
     return;
   }
@@ -427,11 +428,9 @@ function renderDose(now, today, dose) {
   $("setDoseTime").onclick = function(){
     var value = $("editDoseTime").value;
     if (!value) { alert("Escolha o horário."); return; }
-    var parts = value.split(":");
-    var when = new Date(dose.at);
-    when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
-    if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou hoje."); return; }
-    store = withDose(store, when.getTime(), DAY_START); save(store);
+    var at = clockToday(value, Date.now(), DAY_START);
+    if (at === -1) { alert("Horário inválido ou ainda não chegou hoje."); return; }
+    store = withDose(store, at, DAY_START); save(store);
   };
   $("undo").onclick = function(){
     if (confirm("Excluir a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); }
@@ -742,6 +741,7 @@ $("renameProfile").onclick = function(){
   var name = prompt("Novo nome para o perfil:", currentProfile);
   if (!name || !name.trim() || name.trim() === currentProfile) return;
   name = name.trim().slice(0,40);
+  if (profiles.indexOf(name) >= 0) { alert("Já existe um perfil com esse nome."); return; }
   var data = localStorage.getItem(storeKey());
   profiles[profiles.indexOf(currentProfile)] = name;
   localStorage.removeItem(storeKey());
@@ -763,7 +763,9 @@ $("exportCsv").onclick = function(){ download("lisdexanfetamina-" + currentProfi
 $("exportText").onclick = function(){ download("lisdexanfetamina-resumo-" + currentProfile + ".txt", exportText(store, Date.now(), DAY_START), "text/plain"); };
 $("importBtn").onclick = function(){ $("importFile").click(); };
 $("importFile").onchange = function(e){
-  var file = e.target.files[0]; if (!file) return;
+  var file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
   file.text().then(function(text){
     var imported = parse(text);
     if (!imported.valid) { alert("Arquivo ilegível; nada foi importado."); return; }
