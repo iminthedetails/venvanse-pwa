@@ -8,6 +8,9 @@ var MAX_LAB_LENGTH = 40
 var MAX_BATCH_LENGTH = 40
 var MAX_NOTE_LENGTH = 280
 var MIN_LAB_DAYS = 7
+var MIN_INSIGHT_DAYS_PER_GROUP = 4
+var MIN_INSIGHT_DIFFERENCE = 0.5
+var SLEEP_BANDS = ["lt6", "6to7", "7to8", "gte8"]
 var EARLIEST_DOSE = Date.UTC(2000, 0, 1)
 var LATEST_DOSE = Date.UTC(2100, 0, 1)
 
@@ -106,16 +109,28 @@ function cleanScores(raw, catalog) {
   return scores
 }
 
+function sleepBandForHours(hours) {
+  if (hours < 6) return "lt6"
+  if (hours < 7) return "6to7"
+  if (hours < 8) return "7to8"
+  return "gte8"
+}
+
 function cleanCheckin(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
   var checkin = {
     effects: cleanScores(raw.effects, SIDE_EFFECTS),
     benefits: cleanScores(raw.benefits, BENEFITS)
   }
-  var sleepHours = Number(raw.sleepHours)
+  var sleepHours = raw.sleepHours === null || raw.sleepHours === undefined || raw.sleepHours === "" ? NaN : Number(raw.sleepHours)
   if (isFinite(sleepHours) && sleepHours >= 0 && sleepHours <= 24) checkin.sleepHours = Math.round(sleepHours * 10) / 10
+  if (SLEEP_BANDS.indexOf(raw.sleepBand) >= 0) checkin.sleepBand = raw.sleepBand
+  else if (checkin.sleepHours !== undefined) checkin.sleepBand = sleepBandForHours(checkin.sleepHours)
   if (raw.caffeine === "none" || raw.caffeine === "some" || raw.caffeine === "much") checkin.caffeine = raw.caffeine
+  if (typeof raw.coffee === "boolean") checkin.coffee = raw.coffee
+  else if (checkin.caffeine !== undefined) checkin.coffee = checkin.caffeine !== "none"
   if (typeof raw.ateBefore === "boolean") checkin.ateBefore = raw.ateBefore
+  if (typeof raw.proteinBefore === "boolean") checkin.proteinBefore = raw.proteinBefore
   if (typeof raw.exercised === "boolean") checkin.exercised = raw.exercised
   if (typeof raw.dayOff === "boolean") checkin.dayOff = raw.dayOff
   var note = cleanText(raw.note, MAX_NOTE_LENGTH)
@@ -180,7 +195,7 @@ function parse(text) {
 
 function serialize(store) {
   return JSON.stringify({
-    version: 2,
+    version: 3,
     doses: store.doses,
     excused: store.excused,
     checkins: store.checkins || {},
@@ -301,8 +316,11 @@ function withCheckin(store, day, patch, now) {
     effects: current.effects,
     benefits: current.benefits,
     sleepHours: current.sleepHours,
+    sleepBand: current.sleepBand,
     caffeine: current.caffeine,
+    coffee: current.coffee,
     ateBefore: current.ateBefore,
+    proteinBefore: current.proteinBefore,
     exercised: current.exercised,
     dayOff: current.dayOff,
     note: current.note,
@@ -318,7 +336,7 @@ function withCheckin(store, day, patch, now) {
     for (var benefitId in current.benefits) merged.benefits[benefitId] = current.benefits[benefitId]
     for (var nextBenefitId in patch.benefits) merged.benefits[nextBenefitId] = patch.benefits[nextBenefitId]
   }
-  var fields = ["sleepHours", "caffeine", "ateBefore", "exercised", "dayOff", "note"]
+  var fields = ["sleepHours", "sleepBand", "caffeine", "coffee", "ateBefore", "proteinBefore", "exercised", "dayOff", "note"]
   for (var i = 0; i < fields.length; i++) {
     if (patch[fields[i]] !== undefined) merged[fields[i]] = patch[fields[i]]
   }
@@ -753,11 +771,110 @@ function weeklySummary(store, now, dayStartHour) {
   }
 }
 
+
+// ---- Variable insights.
+//
+// Descriptive association only: each side needs enough days and a material
+// mean difference before anything is shown. This never diagnoses, proves
+// causation, or recommends changing dose, food, coffee, or sleep.
+
+function insightGroup(checkin, variableId) {
+  if (!checkin) return null
+  if (variableId === "sleep") {
+    var band = checkin.sleepBand || (checkin.sleepHours !== undefined ? sleepBandForHours(checkin.sleepHours) : null)
+    if (!band) return null
+    return band === "lt6" || band === "6to7" ? "low" : "high"
+  }
+  if (variableId === "coffee") {
+    if (typeof checkin.coffee === "boolean") return checkin.coffee ? "high" : "low"
+    if (checkin.caffeine !== undefined) return checkin.caffeine === "none" ? "low" : "high"
+    return null
+  }
+  if (variableId === "protein") {
+    return typeof checkin.proteinBefore === "boolean" ? (checkin.proteinBefore ? "high" : "low") : null
+  }
+  return null
+}
+
+var INSIGHT_VARIABLES = [
+  { id: "sleep", lowLabel: "dormiu menos de 7h", highLabel: "dormiu 7h ou mais" },
+  { id: "coffee", lowLabel: "não tomou café", highLabel: "tomou café" },
+  { id: "protein", lowLabel: "não comeu proteína antes", highLabel: "comeu proteína antes" }
+]
+
+function variableInsights(store, dayStartHour) {
+  var rows = checkinRows(store, dayStartHour)
+  var markedDays = 0
+  var comparableDays = 0
+  rows.forEach(function (row) {
+    var hasVariable = INSIGHT_VARIABLES.some(function (variable) {
+      return insightGroup(row.checkin, variable.id) !== null
+    })
+    var hasEffect = Object.keys(row.checkin.effects || {}).length > 0
+    if (hasVariable) markedDays++
+    if (hasVariable && hasEffect) comparableDays++
+  })
+
+  var insights = []
+  INSIGHT_VARIABLES.forEach(function (variable) {
+    var best = null
+    SIDE_EFFECTS.forEach(function (effectItem) {
+      var groups = { low: { total: 0, days: 0 }, high: { total: 0, days: 0 } }
+      rows.forEach(function (row) {
+        var group = insightGroup(row.checkin, variable.id)
+        var value = row.checkin.effects ? row.checkin.effects[effectItem.id] : undefined
+        if (!group || value === undefined) return
+        groups[group].total += value
+        groups[group].days++
+      })
+      if (groups.low.days < MIN_INSIGHT_DAYS_PER_GROUP || groups.high.days < MIN_INSIGHT_DAYS_PER_GROUP) return
+      var lowMean = groups.low.total / groups.low.days
+      var highMean = groups.high.total / groups.high.days
+      var difference = highMean - lowMean
+      if (Math.abs(difference) < MIN_INSIGHT_DIFFERENCE) return
+      var candidate = {
+        variableId: variable.id,
+        effectId: effectItem.id,
+        effectLabel: effectItem.label,
+        lowLabel: variable.lowLabel,
+        highLabel: variable.highLabel,
+        lowDays: groups.low.days,
+        highDays: groups.high.days,
+        lowMean: lowMean,
+        highMean: highMean,
+        difference: difference
+      }
+      if (!best || Math.abs(candidate.difference) > Math.abs(best.difference)) best = candidate
+    })
+    if (best) insights.push(best)
+  })
+
+  insights.sort(function (a, b) { return Math.abs(b.difference) - Math.abs(a.difference) })
+  return {
+    markedDays: markedDays,
+    comparableDays: comparableDays,
+    minimumDaysPerGroup: MIN_INSIGHT_DAYS_PER_GROUP,
+    minimumDifference: MIN_INSIGHT_DIFFERENCE,
+    insights: insights
+  }
+}
+
+function insightLine(insight) {
+  var higher = insight.difference > 0
+  return "Nos dias em que você " + (higher ? insight.highLabel : insight.lowLabel)
+    + ", " + insight.effectLabel.toLowerCase() + " apareceu maior em média ("
+    + meanLabel(higher ? insight.highMean : insight.lowMean) + "/3 em "
+    + (higher ? insight.highDays : insight.lowDays) + " dias) do que nos dias em que você "
+    + (higher ? insight.lowLabel : insight.highLabel) + " ("
+    + meanLabel(higher ? insight.lowMean : insight.highMean) + "/3 em "
+    + (higher ? insight.lowDays : insight.highDays) + " dias)."
+}
+
 function meanLabel(mean) {
   return mean === null ? "–" : mean.toFixed(1).replace(".", ",")
 }
 
-function weeklyLines(summary) {
+function weeklyLines(summary, insights) {
   var lines = []
   if (summary.checkinDays === 0) {
     lines.push("Sem check-in nos últimos 7 dias. Registre como foi hoje para o resumo aparecer.")
@@ -792,6 +909,10 @@ function weeklyLines(summary) {
         + " " + meanLabel(top.mean) + "/3 · foco " + meanLabel(focus.mean) + "/3.")
     }
   }
+  if (insights && insights.insights && insights.insights.length > 0) {
+    lines.push("Padrões observados (associação, não causa):")
+    insights.insights.forEach(function (insight) { lines.push(insightLine(insight)) })
+  }
   lines.push("Registro para conversar com quem prescreve; não é recomendação de trocar de laboratório ou dose.")
   return lines
 }
@@ -812,7 +933,7 @@ function exportCsv(store, dayStartHour) {
   var header = ["data", "horario_dose", "laboratorio", "dose_mg", "lote"]
     .concat(SIDE_EFFECTS.map(function (item) { return item.id }))
     .concat(BENEFITS.map(function (item) { return item.id }))
-    .concat(["sono_horas", "cafeina", "comeu_antes", "exercicio", "folga", "nota"])
+    .concat(["sono_horas", "sono_faixa", "cafe", "cafeina", "comeu_antes", "proteina_antes", "exercicio", "folga", "nota"])
   var lines = [header.join(";")]
   Object.keys(days).sort().forEach(function (day) {
     var dose = doseByDay[day]
@@ -821,8 +942,11 @@ function exportCsv(store, dayStartHour) {
       dose && dose.doseMg ? dose.doseMg : "", dose ? dose.batch || "" : ""]
     SIDE_EFFECTS.forEach(function (item) { row.push(checkin.effects[item.id]) })
     BENEFITS.forEach(function (item) { row.push(checkin.benefits[item.id]) })
-    row.push(checkin.sleepHours, checkin.caffeine || "",
+    row.push(checkin.sleepHours, checkin.sleepBand || "",
+      checkin.coffee === undefined ? "" : checkin.coffee ? "sim" : "não",
+      checkin.caffeine || "",
       checkin.ateBefore === undefined ? "" : checkin.ateBefore ? "sim" : "não",
+      checkin.proteinBefore === undefined ? "" : checkin.proteinBefore ? "sim" : "não",
       checkin.exercised === undefined ? "" : checkin.exercised ? "sim" : "não",
       checkin.dayOff === undefined ? "" : checkin.dayOff ? "sim" : "não",
       checkin.note || "")
@@ -833,8 +957,8 @@ function exportCsv(store, dayStartHour) {
 
 function exportText(store, now, dayStartHour) {
   var summary = weeklySummary(store, now, dayStartHour)
-  return "Venvanse — resumo de " + dayLabel(summary.weekStart) + " a " + dayLabel(summary.today) + "\n"
-    + weeklyLines(summary).join("\n") + "\n"
+  return "Lisdexanfetamina — resumo de " + dayLabel(summary.weekStart) + " a " + dayLabel(summary.today) + "\n"
+    + weeklyLines(summary, variableInsights(store, dayStartHour)).join("\n") + "\n"
 }
 
 // ---- Labels.

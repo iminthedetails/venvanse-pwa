@@ -17,10 +17,15 @@ separados por perfil.
   ±15 min.
 - Laboratório, dose em mg e lote, herdados do dia anterior.
 - Curva de efeito de 10 h com marcador de agora e tempo restante.
+- Variáveis de hoje em um toque: faixa de horas de sono, café e
+  proteína antes da dose. Registros antigos de sono/cafeína são
+  aproveitados automaticamente, sem apagar dados.
 - Check-in diário: 11 efeitos e 2 benefícios em escala 0–3, contexto
-  rápido (cafeína, comida, exercício, folga), sono e nota.
-- Dashboard semanal e comparação por laboratório, com mínimo de
-  7 dias para comparar.
+  rápido (exercício e folga) e nota.
+- Dashboard semanal, comparação por laboratório com mínimo de 7 dias
+  e padrões observados entre variáveis e efeitos. Um padrão só aparece
+  com pelo menos 4 dias de cada lado e diferença média de 0,5 ponto ou
+  mais; é associação descritiva, não causa nem diagnóstico.
 - Exportar JSON (mesmo formato do plugin do Omarchy), CSV e resumo
   em texto; importar JSON substitui o perfil atual, com confirmação.
 

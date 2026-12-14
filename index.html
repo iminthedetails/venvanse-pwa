@@ -109,6 +109,12 @@
   .badge{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--accent);
     color:var(--accent-ink);font-size:11px;font-weight:750;display:inline-flex;align-items:center;justify-content:center}
   .hidden{display:none}
+  .markers{display:grid;gap:16px}
+  .marker-group p{font-size:13px;color:var(--faint);margin:0 0 8px}
+  .marker-options{display:flex;gap:8px;flex-wrap:wrap}
+  .marker-options button{flex:1 1 auto}
+  .insight{border-top:1px solid var(--line);padding:10px 0;color:var(--muted);font-size:14.5px}
+  .insight strong{color:var(--text);font-weight:650}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -121,6 +127,11 @@
 <main>
  <div class="panel" id="panel-hoje" role="tabpanel" aria-labelledby="tab-hoje">
   <section class="hero" id="doseCard" aria-live="polite"></section>
+  <div class="card" style="margin-top:16px">
+    <h2>Variáveis de hoje</h2>
+    <p class="hint">Um toque em cada uma. Toque de novo na opção marcada para limpar.</p>
+    <div class="markers" id="dailyMarkers"></div>
+  </div>
   <div class="quick">
     <button type="button" data-goto="checkin"><strong>Como foi hoje?</strong><span id="quickCheckin">Registrar efeitos e benefício</span></button>
     <button type="button" data-goto="semana"><strong>Sua semana</strong><span id="quickWeek">Resumo e laboratório</span></button>
@@ -143,9 +154,6 @@
     <h2 style="margin-top:22px">Contexto</h2>
     <div class="row" id="context"></div>
     <div class="row" style="margin-top:12px">
-      <label class="hint" style="margin:0">Sono (h)
-        <input type="number" id="sleep" min="0" max="24" step="0.5" style="width:84px" inputmode="decimal">
-      </label>
       <input type="text" id="note" class="grow" placeholder="Nota curta (opcional)" maxlength="280" aria-label="Nota curta">
     </div>
   </section>
@@ -157,6 +165,8 @@
   <section aria-labelledby="weekTitle">
     <h2 id="weekTitle">Resumo e laboratório</h2>
     <div id="weekly"></div>
+    <h2 style="margin-top:26px">Padrões observados</h2>
+    <div id="insights"></div>
   </section>
  </div>
 
@@ -409,7 +419,7 @@ function renderDose(now, today, dose) {
         + '<button type="button" id="setDoseTime">Corrigir</button></div>'
         + '<p class="hint" style="margin-top:8px">Corrigir o horário mantém laboratório, mg e lote.</p></div>'
         + labMgGroups(dose)
-        + '<div><button type="button" id="undo" class="danger">Desfazer dose de hoje</button></div>'
+        + '<div><button type="button" id="undo" class="danger">Excluir</button></div>'
       );
   bindLabMg(today);
   $("minus").onclick = function(){ store = shiftToday(store, Date.now(), DAY_START, -15); save(store); };
@@ -424,7 +434,7 @@ function renderDose(now, today, dose) {
     store = withDose(store, when.getTime(), DAY_START); save(store);
   };
   $("undo").onclick = function(){
-    if (confirm("Desfazer a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); }
+    if (confirm("Excluir a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); }
   };
 }
 
@@ -433,6 +443,85 @@ function barRow(name, mean, extra, warn) {
   return '<div class="bar-row"><span class="name">' + esc(name) + '</span>'
     + '<span class="val">' + meanLabel(mean) + "/3" + (extra ? " · " + esc(extra) : "") + "</span>"
     + '<div class="track' + (warn ? " warn" : "") + '"><div style="width:' + pct + '%"></div></div></div>';
+}
+
+
+function renderMarkers(today) {
+  var checkin = store.checkins[today] || {};
+  var box = $("dailyMarkers");
+  box.innerHTML = "";
+  function patch(p) { store = withCheckin(store, today, p, Date.now()); save(store); }
+  var groups = [
+    {
+      label: "Horas de sono",
+      options: [
+        ["lt6", "Menos de 6h"], ["6to7", "6–7h"], ["7to8", "7–8h"], ["gte8", "8h ou mais"]
+      ],
+      selected: checkin.sleepBand || (checkin.sleepHours == null ? null : sleepBandForHours(checkin.sleepHours)),
+      choose: function(value) {
+        var exact = checkin.sleepHours;
+        var keepExact = value !== null && exact != null && sleepBandForHours(exact) === value;
+        patch(value === null ? {sleepBand: null, sleepHours: null}
+          : {sleepBand: value, sleepHours: keepExact ? exact : null});
+      }
+    },
+    {
+      label: "Tomou café?",
+      options: [[true, "Sim"], [false, "Não"]],
+      selected: typeof checkin.coffee === "boolean" ? checkin.coffee
+        : checkin.caffeine === undefined ? null : checkin.caffeine !== "none",
+      choose: function(value) {
+        patch(value === null ? {coffee: null, caffeine: null} : {coffee: value, caffeine: value ? "some" : "none"});
+      }
+    },
+    {
+      label: "Comeu proteína antes?",
+      options: [[true, "Sim"], [false, "Não"]],
+      selected: typeof checkin.proteinBefore === "boolean" ? checkin.proteinBefore : null,
+      choose: function(value) { patch({proteinBefore: value}); }
+    }
+  ];
+  groups.forEach(function(group){
+    var wrap = document.createElement("div");
+    wrap.className = "marker-group";
+    var title = document.createElement("p");
+    title.textContent = group.label;
+    var options = document.createElement("div");
+    options.className = "marker-options";
+    options.setAttribute("role", "group");
+    options.setAttribute("aria-label", group.label);
+    group.options.forEach(function(option){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = option[1];
+      var selected = group.selected === option[0];
+      b.className = selected ? "on" : "";
+      b.setAttribute("aria-pressed", selected ? "true" : "false");
+      b.onclick = function(){ group.choose(selected ? null : option[0]); };
+      options.appendChild(b);
+    });
+    wrap.appendChild(title);
+    wrap.appendChild(options);
+    box.appendChild(wrap);
+  });
+}
+
+function renderInsights() {
+  var result = variableInsights(store, DAY_START);
+  var box = $("insights");
+  if (!result.insights.length) {
+    box.innerHTML = '<p class="hint">Ainda sem padrão confiável para mostrar. '
+      + result.comparableDays + (result.comparableDays === 1 ? " dia comparável" : " dias comparáveis")
+      + " até aqui. Um padrão só aparece com pelo menos " + result.minimumDaysPerGroup
+      + " dias de cada lado e diferença média de " + meanLabel(result.minimumDifference)
+      + " ponto ou mais na escala de 0 a 3.</p>"
+      + '<p class="hint">Continue marcando sono, café, proteína e efeitos. Isto mostra associação nos seus registros, não causa nem diagnóstico.</p>';
+    return;
+  }
+  box.innerHTML = result.insights.map(function(insight){
+    return '<p class="insight">' + esc(insightLine(insight)) + "</p>";
+  }).join("")
+    + '<p class="hint">Associação nos seus registros, não prova de causa nem diagnóstico. Outros fatores do dia podem explicar a diferença.</p>';
 }
 
 function renderWeekly(now) {
@@ -514,7 +603,17 @@ function renderHistory(now, today) {
     var meta = dose
       ? clockLabel(dose.at) + (dose.lab ? " · " + dose.lab : "") + (dose.doseMg ? " · " + dose.doseMg + " mg" : "")
       : "sem dose";
-    if (checkin) meta += " · check-in";
+    if (checkin) {
+      meta += " · check-in";
+      var markerLabels = [];
+      var band = checkin.sleepBand || (checkin.sleepHours == null ? null : sleepBandForHours(checkin.sleepHours));
+      if (band) markerLabels.push("sono " + {"lt6":"<6h","6to7":"6–7h","7to8":"7–8h","gte8":"8h+"}[band]);
+      var coffee = typeof checkin.coffee === "boolean" ? checkin.coffee
+        : checkin.caffeine === undefined ? null : checkin.caffeine !== "none";
+      if (coffee !== null) markerLabels.push(coffee ? "café" : "sem café");
+      if (typeof checkin.proteinBefore === "boolean") markerLabels.push(checkin.proteinBefore ? "proteína" : "sem proteína");
+      if (markerLabels.length) meta += " · " + markerLabels.join(", ");
+    }
     row.innerHTML = '<span class="d">' + esc(dayLabel(day)) + (day === today ? " · hoje" : "") + '</span>'
       + '<span class="m">' + esc(meta) + "</span>";
     row.onclick = function(){
@@ -541,7 +640,7 @@ function renderHistory(now, today) {
           }).join("")
         + '<input type="text" id="histBatch" placeholder="Lote" maxlength="40" value="' + esc(dose.batch || "") + '" aria-label="Lote">'
         + '<button type="button" id="histSetBatch">Salvar lote</button></div></div>'
-        + '<div><button type="button" id="histUndo" class="danger">Apagar dose deste dia</button></div>';
+        + '<div><button type="button" id="histUndo" class="danger">Excluir</button></div>';
       box.appendChild(edit);
       edit.querySelectorAll("[data-hlab]").forEach(function(b){
         b.onclick = function(){ store = withDoseDetails(store, day, {lab: b.dataset.hlab}, DAY_START); save(store); };
@@ -563,7 +662,7 @@ function renderHistory(now, today) {
         store = withDose(store, when.getTime(), DAY_START); save(store);
       };
       $("histUndo").onclick = function(){
-        if (!confirm("Apagar a dose de " + dayLabel(day) + "? O check-in do dia fica.")) return;
+        if (!confirm("Excluir a dose de " + dayLabel(day) + "? O check-in do dia fica.")) return;
         store = withStoreFields(store, {
           doses: store.doses.filter(function(d){ return dayKey(d.at, DAY_START) !== day; })
         });
@@ -579,6 +678,7 @@ function render() {
   var today = dayKey(now, DAY_START);
   var dose = todayDose(store.doses, now, DAY_START);
   renderDose(now, today, dose);
+  renderMarkers(today);
 
   $("checkinCard").classList.toggle("hidden", !dose);
   $("checkinEmpty").classList.toggle("hidden", !!dose);
@@ -599,10 +699,6 @@ function render() {
     ctx.innerHTML = "";
     function patch(p) { store = withCheckin(store, today, p, Date.now()); save(store); }
     [
-      ["Cafeína", checkin.caffeine === "none" ? "nenhuma" : checkin.caffeine === "some" ? "pouca" : checkin.caffeine === "much" ? "muita" : "–",
-        function(){ var c = checkin.caffeine; patch({caffeine: c === "none" ? "some" : c === "some" ? "much" : "none"}); }],
-      ["Comeu antes", checkin.ateBefore === undefined ? "–" : checkin.ateBefore ? "sim" : "não",
-        function(){ patch({ateBefore: checkin.ateBefore !== true}); }],
       ["Exercício", checkin.exercised === undefined ? "–" : checkin.exercised ? "sim" : "não",
         function(){ patch({exercised: checkin.exercised !== true}); }],
       ["Folga", checkin.dayOff === undefined ? "–" : checkin.dayOff ? "sim" : "não",
@@ -614,14 +710,12 @@ function render() {
       b.onclick = item[2];
       ctx.appendChild(b);
     });
-    var sleep = $("sleep");
-    if (document.activeElement !== sleep) sleep.value = checkin.sleepHours == null ? "" : checkin.sleepHours;
-    sleep.onchange = function(){ patch({sleepHours: Number(sleep.value)}); };
     var note = $("note");
     if (document.activeElement !== note) note.value = checkin.note || "";
     note.onchange = function(){ patch({note: note.value}); };
   }
   renderWeekly(now);
+  renderInsights();
   renderHistory(now, today);
   showTab(activeTab);
 }

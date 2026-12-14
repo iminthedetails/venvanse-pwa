@@ -1,4 +1,4 @@
-var CACHE = "venvanse-pwa-v4";
+var CACHE = "venvanse-pwa-v5";
 var FILES = ["./", "index.html", "doses.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));
@@ -11,7 +11,14 @@ self.addEventListener("activate", function (event) {
   self.clients.claim();
 });
 self.addEventListener("fetch", function (event) {
-  event.respondWith(caches.match(event.request).then(function (cached) {
-    return cached || fetch(event.request);
+  if (event.request.method !== "GET") return;
+  event.respondWith(fetch(event.request).then(function (response) {
+    if (response && response.ok && new URL(event.request.url).origin === self.location.origin) {
+      var copy = response.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+    }
+    return response;
+  }).catch(function () {
+    return caches.match(event.request);
   }));
 });
