@@ -1,5 +1,5 @@
 var CACHE_PREFIX = "venvanse-pwa-";
-var CACHE = CACHE_PREFIX + "v8";
+var CACHE = CACHE_PREFIX + "v9";
 var FILES = ["./", "index.html", "doses.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(FILES); }));

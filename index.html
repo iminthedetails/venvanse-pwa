@@ -16,6 +16,7 @@
     --warn:#e0a458; --danger:#e8a0a0;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{overflow-anchor:none}
   body{margin:0;background:radial-gradient(120% 60% at 50% -10%,#1a2620 0%,var(--bg) 55%);color:var(--text);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     padding:20px 16px 110px;max-width:560px;margin-inline:auto;line-height:1.45}
@@ -229,7 +230,18 @@ if (profiles.indexOf(currentProfile) < 0) currentProfile = profiles[0];
 
 function storeKey() { return "venvanse-pwa:store:" + currentProfile; }
 function load() { return parse(localStorage.getItem(storeKey()) || ""); }
-function save(store) { localStorage.setItem(storeKey(), serialize(store)); render(); }
+var pendingFocusSelector = null;
+function save(store) {
+  var scrollY = window.scrollY;
+  localStorage.setItem(storeKey(), serialize(store));
+  render();
+  if (pendingFocusSelector) {
+    var target = document.querySelector(pendingFocusSelector);
+    pendingFocusSelector = null;
+    if (target) target.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, scrollY);
+}
 var store = load();
 var openBoxes = {};
 var TABS = ["hoje","checkin","semana","historico","ajustes"];
@@ -283,12 +295,16 @@ function scoreRows(containerId, catalog, group) {
     [0,1,2,3].forEach(function(score){
       var b = document.createElement("button");
       b.type = "button"; b.textContent = score;
+      b.dataset.scoreGroup = group;
+      b.dataset.scoreItem = item.id;
+      b.dataset.scoreValue = score;
       b.setAttribute("aria-label", item.label + ": " + score + " de 3");
       b.setAttribute("aria-pressed", checkin[group][item.id] === score ? "true" : "false");
       if (checkin[group][item.id] === score) b.className = "on";
       b.onclick = function(){
         var patch = {}; patch[group] = {};
         patch[group][item.id] = checkin[group][item.id] === score ? null : score;
+        pendingFocusSelector = '[data-score-group="' + group + '"][data-score-item="' + item.id + '"][data-score-value="' + score + '"]';
         store = withCheckin(store, today, patch, Date.now()); save(store);
       };
       seg.appendChild(b);
@@ -781,7 +797,9 @@ render();
 setInterval(function(){
   var el = document.activeElement;
   if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) return;
+  var scrollY = window.scrollY;
   render();
+  window.scrollTo(0, scrollY);
 }, 60000);
 </script>
 </body>
