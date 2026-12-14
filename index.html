@@ -556,8 +556,11 @@ function renderWeekly(now) {
       var top = lab.effects.filter(function(item){ return item.days > 0; })
         .sort(function(a,b){ return b.mean - a.mean; })[0];
       var focus = lab.benefits.filter(function(item){ return item.id === "focus"; })[0];
-      html += '<p class="lab-line"><strong>' + esc(lab.lab) + "</strong> (" + lab.days + " dias): efeito mais alto "
-        + esc(top.label.toLowerCase()) + " " + meanLabel(top.mean) + "/3 · foco " + meanLabel(focus.mean) + "/3.</p>";
+      var effectText = top
+        ? "efeito mais alto " + esc(top.label.toLowerCase()) + " " + meanLabel(top.mean) + "/3"
+        : "sem efeitos colaterais pontuados";
+      html += '<p class="lab-line"><strong>' + esc(lab.lab) + "</strong> (" + lab.days + " dias): "
+        + effectText + " · foco " + (focus ? meanLabel(focus.mean) : "–") + "/3.</p>";
     }
   });
   html += '<p class="hint" style="margin-top:10px">Registro para conversar com quem prescreve; não é recomendação de trocar de laboratório ou dose.</p>';

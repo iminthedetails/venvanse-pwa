@@ -77,6 +77,7 @@ function cleanText(value, maxLength) {
 }
 
 function cleanScore(value) {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null
   var score = Math.round(Number(value))
   return isFinite(score) && score >= 0 && score <= 3 ? score : null
 }
@@ -285,8 +286,10 @@ function withDose(store, at, dayStartHour, details) {
     doseMg: details && details.doseMg !== undefined ? details.doseMg : defaults.doseMg,
     batch: details && details.batch !== undefined ? details.batch : defaults.batch
   }
+  var nextDose = cleanDose(merged)
+  if (!nextDose) return store
   var doses = store.doses.filter(function (d) { return dayKey(d.at, dayStartHour) !== day })
-  doses.push(cleanDose(merged))
+  doses.push(nextDose)
   doses.sort(function (a, b) { return a.at - b.at })
   return withStoreFields(store, { doses: doses, excused: excusedWithout(store.excused, day) })
 }
@@ -807,6 +810,7 @@ function variableInsights(store, dayStartHour) {
   var markedDays = 0
   var comparableDays = 0
   rows.forEach(function (row) {
+    if (!row.dose) return
     var hasVariable = INSIGHT_VARIABLES.some(function (variable) {
       return insightGroup(row.checkin, variable.id) !== null
     })
@@ -821,6 +825,7 @@ function variableInsights(store, dayStartHour) {
     SIDE_EFFECTS.forEach(function (effectItem) {
       var groups = { low: { total: 0, days: 0 }, high: { total: 0, days: 0 } }
       rows.forEach(function (row) {
+        if (!row.dose) return
         var group = insightGroup(row.checkin, variable.id)
         var value = row.checkin.effects ? row.checkin.effects[effectItem.id] : undefined
         if (!group || value === undefined) return
@@ -905,8 +910,11 @@ function weeklyLines(summary, insights) {
       var top = lab.effects.filter(function (item) { return item.days > 0 })
         .sort(function (a, b) { return b.mean - a.mean })[0]
       var focus = lab.benefits.filter(function (item) { return item.id === "focus" })[0]
-      lines.push(lab.lab + " (" + lab.days + " dias): efeito mais alto " + top.label.toLowerCase()
-        + " " + meanLabel(top.mean) + "/3 · foco " + meanLabel(focus.mean) + "/3.")
+      var effectText = top
+        ? "efeito mais alto " + top.label.toLowerCase() + " " + meanLabel(top.mean) + "/3"
+        : "sem efeitos colaterais pontuados"
+      lines.push(lab.lab + " (" + lab.days + " dias): " + effectText
+        + " · foco " + (focus && focus.mean !== null ? meanLabel(focus.mean) : "–") + "/3.")
     }
   }
   if (insights && insights.insights && insights.insights.length > 0) {
