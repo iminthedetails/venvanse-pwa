@@ -240,13 +240,74 @@ function dayMinutes(minutes, dayStartHour) {
 }
 
 // ---- Store edits. One dose per day; every edit returns a new store.
+//
+// Parse/import deliberately preserves every stored dose, including duplicates
+// and future records, so loading or exporting JSON never silently destroys
+// history. Derived views use one canonical dose per registration day: the
+// latest dose that has already occurred. A future dose therefore cannot make
+// Hoje/check-in claim the dose was taken. When duplicates have occurred, the
+// latest time wins and any missing lab/mg/batch is inherited from the most
+// recent earlier duplicate on that same day.
+function canonicalDoses(doses, dayStartHour, now) {
+  var cutoff = isFinite(now) ? now : Date.now()
+  var sorted = (doses || []).map(cleanDose).filter(function (dose) {
+    return dose && dose.at <= cutoff
+  }).sort(function (a, b) { return a.at - b.at })
+  var byDay = {}
+  for (var i = 0; i < sorted.length; i++) {
+    var dose = sorted[i]
+    var day = dayKey(dose.at, dayStartHour)
+    var previous = byDay[day]
+    byDay[day] = cleanDose({
+      at: dose.at,
+      lab: dose.lab || (previous && previous.lab),
+      doseMg: dose.doseMg || (previous && previous.doseMg),
+      batch: dose.batch || (previous && previous.batch)
+    })
+  }
+  return Object.keys(byDay).sort().map(function (day) { return byDay[day] })
+}
 
-function todayDose(doses, now, dayStartHour) {
-  var today = dayKey(now, dayStartHour)
-  for (var i = doses.length - 1; i >= 0; i--) {
-    if (dayKey(doses[i].at, dayStartHour) === today) return doses[i]
+function doseForDay(doses, day, dayStartHour, now) {
+  var canonical = canonicalDoses(doses, dayStartHour, now)
+  for (var i = 0; i < canonical.length; i++) {
+    if (dayKey(canonical[i].at, dayStartHour) === day) return canonical[i]
   }
   return null
+}
+
+function todayDose(doses, now, dayStartHour) {
+  return doseForDay(doses, dayKey(now, dayStartHour), dayStartHour, now)
+}
+
+function importSummary(store, now, dayStartHour) {
+  var doses = (store.doses || []).map(cleanDose).filter(Boolean)
+  var countsByDay = {}
+  var futureDoses = 0
+  for (var i = 0; i < doses.length; i++) {
+    var day = dayKey(doses[i].at, dayStartHour)
+    countsByDay[day] = (countsByDay[day] || 0) + 1
+    if (doses[i].at > now) futureDoses++
+  }
+  var days = Object.keys(countsByDay).sort()
+  var duplicateDays = 0
+  var duplicateDoses = 0
+  for (var d = 0; d < days.length; d++) {
+    if (countsByDay[days[d]] > 1) {
+      duplicateDays++
+      duplicateDoses += countsByDay[days[d]] - 1
+    }
+  }
+  return {
+    doses: doses.length,
+    checkins: Object.keys(store.checkins || {}).length,
+    excused: Object.keys(store.excused || {}).length,
+    futureDoses: futureDoses,
+    duplicateDays: duplicateDays,
+    duplicateDoses: duplicateDoses,
+    firstDay: days.length ? days[0] : "",
+    lastDay: days.length ? days[days.length - 1] : ""
+  }
 }
 
 function withStoreFields(store, fields) {
@@ -264,22 +325,50 @@ function withStoreFields(store, fields) {
   return next
 }
 
-function lastDoseDefaults(doses) {
-  for (var i = doses.length - 1; i >= 0; i--) {
-    if (doses[i].lab || doses[i].doseMg || doses[i].batch) {
-      return { lab: doses[i].lab || "", doseMg: doses[i].doseMg || null, batch: doses[i].batch || "" }
+function lastDoseDefaults(doses, now, dayStartHour) {
+  var canonical = canonicalDoses(doses, dayStartHour, now)
+  for (var i = canonical.length - 1; i >= 0; i--) {
+    if (canonical[i].lab || canonical[i].doseMg || canonical[i].batch) {
+      return {
+        lab: canonical[i].lab || "",
+        doseMg: canonical[i].doseMg || null,
+        batch: canonical[i].batch || ""
+      }
     }
   }
   return { lab: "", doseMg: null, batch: "" }
 }
 
-function withDose(store, at, dayStartHour, details) {
-  var day = dayKey(at, dayStartHour)
-  var existing = null
-  for (var i = store.doses.length - 1; i >= 0; i--) {
-    if (dayKey(store.doses[i].at, dayStartHour) === day) existing = store.doses[i]
+// Details for an explicit registration/correction on a day. Unlike derived
+// views, this may inherit from a future record for that same day: registering
+// the actual dose replaces the day's anomalous record instead of losing its
+// lab/mg/batch. Other days' future records are never inherited.
+function doseDetailsForDay(doses, day, dayStartHour, now) {
+  var canonical = doseForDay(doses, day, dayStartHour, now)
+  if (canonical) {
+    return {
+      lab: canonical.lab || "",
+      doseMg: canonical.doseMg || null,
+      batch: canonical.batch || ""
+    }
   }
-  var defaults = existing || lastDoseDefaults(store.doses)
+  var sameDay = (doses || []).map(cleanDose).filter(function (dose) {
+    return dose && dayKey(dose.at, dayStartHour) === day
+  }).sort(function (a, b) { return a.at - b.at })
+  if (!sameDay.length) return null
+  var details = { lab: "", doseMg: null, batch: "" }
+  for (var i = 0; i < sameDay.length; i++) {
+    if (sameDay[i].lab) details.lab = sameDay[i].lab
+    if (sameDay[i].doseMg) details.doseMg = sameDay[i].doseMg
+    if (sameDay[i].batch) details.batch = sameDay[i].batch
+  }
+  return details
+}
+
+function withDose(store, at, dayStartHour, details, now) {
+  var day = dayKey(at, dayStartHour)
+  var defaults = doseDetailsForDay(store.doses, day, dayStartHour, isFinite(now) ? now : at)
+    || lastDoseDefaults(store.doses, at, dayStartHour)
   var merged = {
     at: Math.round(at),
     lab: details && details.lab !== undefined ? details.lab : defaults.lab,
@@ -370,7 +459,7 @@ function excusedWithout(excused, day) {
 function withExcuse(store, day, reason, now, dayStartHour) {
   var clean = cleanReason(reason)
   var isPastOrToday = isCalendarDay(day) && day <= dayKey(now, dayStartHour)
-  var hasDose = store.doses.some(function (d) { return dayKey(d.at, dayStartHour) === day })
+  var hasDose = !!doseForDay(store.doses, day, dayStartHour, now)
   if (clean === "" || !isPastOrToday || hasDose) return store
   var excused = excusedWithout(store.excused, day)
   excused[day] = clean
@@ -396,7 +485,7 @@ function shiftToday(store, now, dayStartHour, deltaMinutes) {
   var at = Math.min(now, dose.at + deltaMinutes * MINUTE)
   var staysInSameDay = dayKey(at, dayStartHour) === dayKey(now, dayStartHour)
   if (!staysInSameDay) return store
-  return withDose(store, at, dayStartHour)
+  return withDose(store, at, dayStartHour, null, now)
 }
 
 // "07:30" for the current day. Returns -1 for bad input or a future time.
@@ -437,11 +526,12 @@ function phaseAt(hours, durationHours) {
 
 function effect(doseAt, now, durationHours) {
   var durationMs = durationHours * HOUR
-  var elapsed = Math.max(0, now - doseAt)
-  var hours = elapsed / HOUR
+  var elapsedRaw = now - doseAt
+  var elapsed = Math.max(0, elapsedRaw)
+  var hours = elapsedRaw / HOUR
   return {
     elapsed: elapsed,
-    remaining: Math.max(0, durationMs - elapsed),
+    remaining: Math.max(0, durationMs - elapsedRaw),
     fraction: Math.min(1, elapsed / durationMs),
     level: level(hours, durationHours),
     phase: phaseAt(hours, durationHours),
@@ -532,6 +622,7 @@ function likelyMinutes(samples, now) {
 // An excused day keeps the streak alive without adding to it, and it leaves the
 // adherence count. A dose on the same day wins over the excuse.
 function stats(doses, now, dayStartHour, windowStart, windowEnd, excused) {
+  doses = canonicalDoses(doses, dayStartHour, now)
   var hourCounts = []
   for (var h = 0; h < 24; h++) hourCounts.push(0)
 
@@ -715,10 +806,11 @@ function scoreSummary(rows, catalog, group) {
   })
 }
 
-function checkinRows(store, dayStartHour) {
+function checkinRows(store, dayStartHour, now) {
   var doseByDay = {}
-  for (var i = 0; i < store.doses.length; i++) {
-    doseByDay[dayKey(store.doses[i].at, dayStartHour)] = store.doses[i]
+  var canonical = canonicalDoses(store.doses, dayStartHour, now)
+  for (var i = 0; i < canonical.length; i++) {
+    doseByDay[dayKey(canonical[i].at, dayStartHour)] = canonical[i]
   }
   var rows = []
   for (var day in store.checkins || {}) {
@@ -732,7 +824,7 @@ function weeklySummary(store, now, dayStartHour) {
   var today = dayKey(now, dayStartHour)
   var weekStart = shiftKey(today, -6)
   var previousStart = shiftKey(today, -34)
-  var rows = checkinRows(store, dayStartHour)
+  var rows = checkinRows(store, dayStartHour, now)
   var week = rows.filter(function (row) { return row.day >= weekStart && row.day <= today })
   var previous = rows.filter(function (row) { return row.day >= previousStart && row.day < weekStart })
 
@@ -805,8 +897,8 @@ var INSIGHT_VARIABLES = [
   { id: "protein", lowLabel: "não comeu proteína antes", highLabel: "comeu proteína antes" }
 ]
 
-function variableInsights(store, dayStartHour) {
-  var rows = checkinRows(store, dayStartHour)
+function variableInsights(store, dayStartHour, now) {
+  var rows = checkinRows(store, dayStartHour, now)
   var markedDays = 0
   var comparableDays = 0
   rows.forEach(function (row) {
@@ -930,10 +1022,11 @@ function csvCell(value) {
   return /[",\n;]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text
 }
 
-function exportCsv(store, dayStartHour) {
+function exportCsv(store, dayStartHour, now) {
   var doseByDay = {}
-  for (var i = 0; i < store.doses.length; i++) {
-    doseByDay[dayKey(store.doses[i].at, dayStartHour)] = store.doses[i]
+  var canonical = canonicalDoses(store.doses, dayStartHour, now)
+  for (var i = 0; i < canonical.length; i++) {
+    doseByDay[dayKey(canonical[i].at, dayStartHour)] = canonical[i]
   }
   var days = {}
   for (var doseDay in doseByDay) days[doseDay] = true
@@ -966,7 +1059,7 @@ function exportCsv(store, dayStartHour) {
 function exportText(store, now, dayStartHour) {
   var summary = weeklySummary(store, now, dayStartHour)
   return "Lisdexanfetamina — resumo de " + dayLabel(summary.weekStart) + " a " + dayLabel(summary.today) + "\n"
-    + weeklyLines(summary, variableInsights(store, dayStartHour)).join("\n") + "\n"
+    + weeklyLines(summary, variableInsights(store, dayStartHour, now)).join("\n") + "\n"
 }
 
 // ---- Labels.

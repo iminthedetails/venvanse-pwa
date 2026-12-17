@@ -219,7 +219,7 @@
   <button type="button" role="tab" id="tab-ajustes" data-tab="ajustes" aria-controls="panel-ajustes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 0 0 12 8.5Z"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/></svg>Ajustes</button>
 </nav>
 
-<script src="doses.js"></script>
+<script src="doses.js?v=10"></script>
 <script>
 "use strict";
 var DAY_START = 4, DURATION = 10;
@@ -376,7 +376,7 @@ function renderDose(now, today, dose) {
   var card = $("doseCard");
   var dateLine = '<p class="date">Hoje · ' + esc(dayLabel(today)) + "</p>";
   if (!dose) {
-    var defaults = lastDoseDefaults(store.doses);
+    var defaults = lastDoseDefaults(store.doses, now, DAY_START);
     var inherited = defaults.lab
       ? "Laboratório e dose de ontem são herdados (" + esc(defaults.lab) + (defaults.doseMg ? ", " + defaults.doseMg + " mg" : "") + ")."
       : "Laboratório e dose de ontem são herdados, quando houver.";
@@ -397,21 +397,21 @@ function renderDose(now, today, dose) {
           + '<input type="time" id="doseTime" aria-label="Horário exato da dose">'
           + '<button type="button" id="takeAtTime">Marcar nesse horário</button></div></div>'
         );
-    $("take").onclick = function(){ store = withDose(store, Date.now(), DAY_START); save(store); };
+    $("take").onclick = function(){ store = withDose(store, Date.now(), DAY_START, null, Date.now()); save(store); };
     card.querySelectorAll("[data-ago]").forEach(function(b){
-      b.onclick = function(){ store = withDose(store, Date.now() - Number(b.dataset.ago) * MINUTE, DAY_START); save(store); };
+      b.onclick = function(){ store = withDose(store, Date.now() - Number(b.dataset.ago) * MINUTE, DAY_START, null, Date.now()); save(store); };
     });
     $("takeAgo").onclick = function(){
       var minutes = Number($("agoMinutes").value);
       if (!minutes || minutes < 1 || minutes > 720) { alert("Informe entre 1 e 720 minutos."); return; }
-      store = withDose(store, Date.now() - minutes * MINUTE, DAY_START); save(store);
+      store = withDose(store, Date.now() - minutes * MINUTE, DAY_START, null, Date.now()); save(store);
     };
     $("takeAtTime").onclick = function(){
       var value = $("doseTime").value;
       if (!value) { alert("Escolha o horário."); return; }
       var at = clockToday(value, Date.now(), DAY_START);
       if (at === -1) { alert("Horário inválido ou ainda não chegou hoje."); return; }
-      store = withDose(store, at, DAY_START); save(store);
+      store = withDose(store, at, DAY_START, null, Date.now()); save(store);
     };
     return;
   }
@@ -446,7 +446,7 @@ function renderDose(now, today, dose) {
     if (!value) { alert("Escolha o horário."); return; }
     var at = clockToday(value, Date.now(), DAY_START);
     if (at === -1) { alert("Horário inválido ou ainda não chegou hoje."); return; }
-    store = withDose(store, at, DAY_START); save(store);
+    store = withDose(store, at, DAY_START, null, Date.now()); save(store);
   };
   $("undo").onclick = function(){
     if (confirm("Excluir a dose de hoje?")) { store = withoutDay(store, Date.now(), DAY_START); save(store); }
@@ -521,8 +521,8 @@ function renderMarkers(today) {
   });
 }
 
-function renderInsights() {
-  var result = variableInsights(store, DAY_START);
+function renderInsights(now) {
+  var result = variableInsights(store, DAY_START, now);
   var box = $("insights");
   if (!result.insights.length) {
     box.innerHTML = '<p class="hint">Ainda sem padrão confiável para mostrar. '
@@ -583,11 +583,8 @@ function renderWeekly(now) {
 }
 
 
-function doseForDay(day) {
-  for (var i = store.doses.length - 1; i >= 0; i--) {
-    if (dayKey(store.doses[i].at, DAY_START) === day) return store.doses[i];
-  }
-  return null;
+function canonicalDoseForDay(day, now) {
+  return doseForDay(store.doses, day, DAY_START, now);
 }
 
 function renderHistory(now, today) {
@@ -597,13 +594,13 @@ function renderHistory(now, today) {
     var day = shiftKey(today, -i);
     var d = keyDate(day);
     var cell = document.createElement("div");
-    if (doseForDay(day)) cell.className = "has";
+    if (canonicalDoseForDay(day, now)) cell.className = "has";
     cell.innerHTML = WEEKDAY_INITIALS[d.getDay()] + "<b>" + d.getDate() + "</b>";
-    cell.title = dayLabel(day) + (doseForDay(day) ? " · dose registrada" : " · sem dose");
+    cell.title = dayLabel(day) + (canonicalDoseForDay(day, now) ? " · dose registrada" : " · sem dose");
     cal.appendChild(cell);
   }
   var days = {};
-  store.doses.forEach(function(dose){ days[dayKey(dose.at, DAY_START)] = true; });
+  canonicalDoses(store.doses, DAY_START, now).forEach(function(dose){ days[dayKey(dose.at, DAY_START)] = true; });
   Object.keys(store.checkins || {}).forEach(function(day){ days[day] = true; });
   var sorted = Object.keys(days).sort().reverse().slice(0, 30);
   var box = $("history");
@@ -613,7 +610,7 @@ function renderHistory(now, today) {
   }
   box.innerHTML = "";
   sorted.forEach(function(day){
-    var dose = doseForDay(day);
+    var dose = canonicalDoseForDay(day, now);
     var checkin = (store.checkins || {})[day];
     var row = document.createElement("button");
     row.type = "button"; row.className = "hist-row";
@@ -677,7 +674,7 @@ function renderHistory(now, today) {
         when.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
         if (when.getTime() > Date.now()) { alert("Esse horário ainda não chegou."); return; }
         if (dayKey(when.getTime(), DAY_START) !== day) { alert("Esse horário cai em outro dia de registro."); return; }
-        store = withDose(store, when.getTime(), DAY_START); save(store);
+        store = withDose(store, when.getTime(), DAY_START, null, Date.now()); save(store);
       };
       $("histUndo").onclick = function(){
         if (!confirm("Excluir a dose de " + dayLabel(day) + "? O check-in do dia fica.")) return;
@@ -733,7 +730,7 @@ function render() {
     note.onchange = function(){ patch({note: note.value}); };
   }
   renderWeekly(now);
-  renderInsights();
+  renderInsights(now);
   renderHistory(now, today);
   showTab(activeTab);
 }
@@ -775,7 +772,7 @@ function download(name, text, type) {
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 }
 $("exportJson").onclick = function(){ download("lisdexanfetamina-" + currentProfile + ".json", serialize(store), "application/json"); };
-$("exportCsv").onclick = function(){ download("lisdexanfetamina-" + currentProfile + ".csv", exportCsv(store, DAY_START), "text/csv"); };
+$("exportCsv").onclick = function(){ download("lisdexanfetamina-" + currentProfile + ".csv", exportCsv(store, DAY_START, Date.now()), "text/csv"); };
 $("exportText").onclick = function(){ download("lisdexanfetamina-resumo-" + currentProfile + ".txt", exportText(store, Date.now(), DAY_START), "text/plain"); };
 $("importBtn").onclick = function(){ $("importFile").click(); };
 $("importFile").onchange = function(e){
@@ -785,7 +782,36 @@ $("importFile").onchange = function(e){
   file.text().then(function(text){
     var imported = parse(text);
     if (!imported.valid) { alert("Arquivo ilegível; nada foi importado."); return; }
-    if (!confirm("Substituir os dados do perfil " + currentProfile + " pelos do arquivo?")) return;
+    var now = Date.now();
+    var incoming = importSummary(imported, now, DAY_START);
+    var current = importSummary(store, now, DAY_START);
+    function brDay(day) { return day ? day.split("-").reverse().join("/") : ""; }
+    function count(value, singular, plural) { return value + " " + (value === 1 ? singular : plural); }
+    var lines = [
+      "Substituir os dados do perfil " + currentProfile + " pelos do arquivo?",
+      "",
+      "Arquivo: " + count(incoming.doses, "dose", "doses") + ", "
+        + count(incoming.checkins, "check-in", "check-ins") + ", "
+        + count(incoming.excused, "dia justificado", "dias justificados") + "."
+    ];
+    if (incoming.firstDay) {
+      lines.push("Período das doses: " + brDay(incoming.firstDay)
+        + (incoming.lastDay !== incoming.firstDay ? " a " + brDay(incoming.lastDay) : "") + ".");
+    }
+    if (incoming.futureDoses) {
+      lines.push("Atenção: " + count(incoming.futureDoses, "dose futura", "doses futuras")
+        + (incoming.futureDoses === 1
+          ? " não conta como tomada até o horário chegar."
+          : " não contam como tomadas até o horário chegar."));
+    }
+    if (incoming.duplicateDoses) {
+      lines.push("Atenção: " + count(incoming.duplicateDoses, "duplicata", "duplicatas")
+        + " em " + count(incoming.duplicateDays, "dia", "dias")
+        + ". Os registros serão preservados, mas só a última dose já ocorrida de cada dia manda nas telas e resumos.");
+    }
+    lines.push("Dados atuais que serão substituídos: " + count(current.doses, "dose", "doses")
+      + " e " + count(current.checkins, "check-in", "check-ins") + ".");
+    if (!confirm(lines.join("\n"))) return;
     store = imported; save(store);
   });
 };

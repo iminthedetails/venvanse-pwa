@@ -27,7 +27,12 @@ separados por perfil.
   com pelo menos 4 dias de cada lado e diferença média de 0,5 ponto ou
   mais; é associação descritiva, não causa nem diagnóstico.
 - Exportar JSON (mesmo formato do plugin do Omarchy), CSV e resumo
-  em texto; importar JSON substitui o perfil atual, com confirmação.
+  em texto; importar JSON mostra prévia com contagens, período, doses
+  futuras e duplicatas antes de substituir o perfil atual. Dose futura
+  não conta como tomada até o horário chegar; duplicatas são preservadas
+  no JSON, mas só a última dose já ocorrida de cada dia de registro manda
+  nas telas e resumos.
+- Testes sintéticos da lógica de doses: `node tests/doses.test.mjs`.
 
 ## Como testar no celular
 
